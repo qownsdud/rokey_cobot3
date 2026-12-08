@@ -4,3 +4,9 @@ log/
 __pycache__/
 *.pyc
 .vscode/
+*.usd
+.claude/
+*.onnx
+*.pt
+*.pth
+Collected_*/
