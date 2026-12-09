@@ -4,7 +4,8 @@
     isaac_python L0_test.py              # 창을 띄워서 확인
     isaac_python L0_test.py --headless   # 창 없이 빠르게 확인
 
-정해진 스텝만큼 시뮬레이션한 뒤 큐브 높이를 검사하고 PASS/FAIL을 출력한 다음 스스로 종료합니다.
+정해진 스텝만큼 시뮬레이션한 뒤 큐브 높이를 검사하고 PASS/FAIL을 출력합니다.
+창 모드는 판정 후에도 창을 닫을 때까지 계속 실행되고, --headless 는 판정 후 바로 종료합니다.
 """
 
 import sys
@@ -69,6 +70,14 @@ else:
     print(f"[TEST] FAIL ❌ 기대값과 {error:.4f} m 차이가 납니다.")
     exit_code = 1
 print("=" * 50)
+
+# ---------------- 판정 후에도 창 유지 ----------------
+# 창 모드에서는 사용자가 창을 닫을 때까지 시뮬레이션을 계속 진행
+# (headless 모드는 닫을 창이 없으므로 바로 종료)
+if not HEADLESS:
+    print("[TEST] 창을 닫으면 종료됩니다.")
+    while simulation_app.is_running():
+        world.step(render=True)
 
 simulation_app.close()
 sys.exit(exit_code)
