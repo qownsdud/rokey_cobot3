@@ -1,4 +1,4 @@
-"""[L7 예제] 그리퍼와 pick and place: 큐브 집어서 옆(-45 deg)에 내려놓기
+"""[L7 예제] 그리퍼와 pick and place: 파란색 공 집어서 옆(-45 deg)에 내려놓기
 
 실행: isaac_python L7_pick_and_place_steps.py
 """
@@ -17,16 +17,21 @@ simulation_app = SimulationApp({"headless": False})
 # ============================================================
 import numpy as np
 import omni.kit.commands
+import omni.usd
+from pxr import Usd, UsdPhysics
 from isaacsim.core.api import World
 from isaacsim.core.api.controllers import BaseController
-from isaacsim.core.api.objects import DynamicCuboid
+from isaacsim.core.api.objects import DynamicSphere
 from isaacsim.core.api.tasks import BaseTask
 from isaacsim.core.utils.stage import add_reference_to_stage
 from isaacsim.core.utils.types import ArticulationAction
 from isaacsim.robot.manipulators.grippers import ParallelGripper
 from isaacsim.robot.manipulators.manipulators import SingleManipulator
 
-ROBOT_USD = Path(__file__).resolve().parents[1] / "robot" / "m0609_rg2_d455.usd"
+_DEFAULT_USD = Path("/home/rokey/cobot3_ws/isaacpjt/M0609/robot/m0609_rg2_d455.usd")
+_REL_USD = Path(__file__).resolve().parents[1] / "robot" / "m0609_rg2_d455.usd"
+ROBOT_USD = _DEFAULT_USD if _DEFAULT_USD.exists() else _REL_USD
+
 ARM_JOINTS = ["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"]
 HOME_DEG = [0, 0, 90, 0, 90, 0]
 ABOVE_DEG = [0, 12, 83, 0, 85, 0]        # 정면 큐브 위 자세 (바닥에서 약 0.2 m)
@@ -34,8 +39,8 @@ PICK_DEG = [0, 18, 101, 0, 61, 0]        # 정면 큐브 집는 자세 (그리�
 SIDE_ABOVE_DEG = [-45, 12, 83, 0, 85, 0] # -45 deg 방향 위 자세 (~(0.318, -0.318))
 SIDE_PICK_DEG = [-45, 18, 101, 0, 61, 0] # -45 deg 방향 내려놓는 자세
 
-CUBE_POSITION = np.array([0.45, 0.0, 0.02575])  # 로봇 정면 (m)
-CUBE_SIZE = 0.0515                               # 큐브 한 변 (m)
+BALL_POSITION = np.array([2.1631, -1.0319, 0.02575])  # 로봇 정면 (m, USD 베이스 오프셋 반영)
+BALL_RADIUS = 0.02575                              # 공 반지름 (m, 지름 0.0515 m)
 TOLERANCE_DEG = 1.0  # 팔 관절이 모두 목표와 이만큼 안으로 들어오면 "도착"
 GRIPPER_FRAMES = 60  # 그리퍼 단계는 이만큼 기다린 뒤 다음 단계로 (60 프레임 = 1 초)
 
@@ -43,7 +48,7 @@ GRIPPER_FRAMES = 60  # 그리퍼 단계는 이만큼 기다린 뒤 다음 단계
 #   종류 "arm"     : 값 = 팔 관절 목표 (deg). 도착하면 다음 단계
 #   종류 "gripper" : 값 = "open" 또는 "close". GRIPPER_FRAMES 가 지나면 다음 단계
 STEPS = [
-    ("큐브 위로", "arm", ABOVE_DEG),
+    ("공 위로", "arm", ABOVE_DEG),
     ("내려가기", "arm", PICK_DEG),
     ("그리퍼 닫기", "gripper", "close"),
     ("들어 올리기", "arm", ABOVE_DEG),
@@ -54,23 +59,60 @@ STEPS = [
 ]
 
 
+def _find_articulation_root_path(root_prim_path: str) -> str:
+    """지정된 경로 또는 하위에서 ArticulationRootAPI가 붙은 prim 경로를 찾는다."""
+    stage = omni.usd.get_context().get_stage()
+    root_prim = stage.GetPrimAtPath(root_prim_path)
+    for prim in Usd.PrimRange(root_prim):
+        if prim.HasAPI(UsdPhysics.ArticulationRootAPI):
+            return str(prim.GetPath())
+    return root_prim_path
+
+
+def _find_ee_prim_path(root_prim_path: str) -> str:
+    """로봇 prim 하위에서 그리퍼/엔드이펙터 후보 prim 경로를 찾는다."""
+    stage = omni.usd.get_context().get_stage()
+    root_prim = stage.GetPrimAtPath(root_prim_path)
+    candidates = []
+    for prim in Usd.PrimRange(root_prim):
+        p_str = str(prim.GetPath())
+        lower = prim.GetName().lower()
+        if prim.GetTypeName() in ("Xform", "Scope") and any(
+            k in lower for k in ("gripper", "rg2", "tcp", "tool", "end_effector", "wrist")
+        ):
+            candidates.append(p_str)
+            print("후보 prim:", p_str)
+    if not candidates:
+        raise RuntimeError(
+            f"{root_prim_path} 하위에서 그리퍼/엔드이펙터 prim을 찾지 못했습니다."
+        )
+    return candidates[0]
+
+
 # ------------------------------------------------------------
 # (가) Task: 로봇(팔 + 그리퍼)과 큐브가 놓인 환경
 # ------------------------------------------------------------
 class PickEnvTask(BaseTask):
-    """장면(바닥 + M0609 + RG2 그리퍼 + 큐브)을 만들고, 시작 자세를 맞추고, 관측값을 돌려준다"""
+    """장면(바닥 + M0609 + RG2 그리퍼 + 파란색 공)을 만들고, 시작 자세를 맞추고, 관측값을 돌려준다"""
 
     def set_up_scene(self, scene):
         super().set_up_scene(scene)
         scene.add_default_ground_plane()
 
+        stage_prefix = "/World/m0609_rg2_d455"
         add_reference_to_stage(
             usd_path=str(ROBOT_USD),
-            prim_path="/World/m0609_rg2_d455",
+            prim_path=stage_prefix,
         )
 
+        robot_prim_path = stage_prefix
+        print("선택된 articulation prim_path:", robot_prim_path)
+
+        ee_path = f"{stage_prefix}/gripper_body"
+        print("선택된 end_effector_prim_path:", ee_path)
+
         gripper = ParallelGripper(
-            end_effector_prim_path="/World/m0609_rg2_d455/gripper_body",
+            end_effector_prim_path=ee_path,
             joint_prim_names=["finger_joint"],
             joint_opened_positions=np.array([0.0]),
             joint_closed_positions=np.array([1.0]),
@@ -79,26 +121,25 @@ class PickEnvTask(BaseTask):
 
         self._robot = scene.add(
             SingleManipulator(
-                prim_path="/World/m0609_rg2_d455",
+                prim_path=robot_prim_path,
                 name="m0609",
-                end_effector_prim_path="/World/m0609_rg2_d455/gripper_body",
+                end_effector_prim_path=ee_path,
                 gripper=gripper,
             )
         )
 
-        self._cube = scene.add(
-            DynamicCuboid(
-                prim_path="/World/Cube",
-                name="cube",
-                position=CUBE_POSITION,
-                scale=np.array([CUBE_SIZE] * 3),
-                size=1.0,
+        self._ball = scene.add(
+            DynamicSphere(
+                prim_path="/World/Ball",
+                name="ball",
+                position=BALL_POSITION,
+                radius=BALL_RADIUS,
                 color=np.array([0, 0, 1.0]),
             )
         )
 
         self._task_objects[self._robot.name] = self._robot
-        self._task_objects[self._cube.name] = self._cube
+        self._task_objects[self._ball.name] = self._ball
 
     def post_reset(self):
         home = np.zeros(self._robot.num_dof)
@@ -115,15 +156,15 @@ class PickEnvTask(BaseTask):
             self._robot.name: {
                 "joint_positions": self._robot.get_joint_positions(),
             },
-            self._cube.name: {
-                "position": self._cube.get_world_pose()[0],
+            self._ball.name: {
+                "position": self._ball.get_world_pose()[0],
             },
         }
 
     def get_params(self):
         return {
             "robot_name": {"value": self._robot.name},
-            "cube_name": {"value": self._cube.name},
+            "ball_name": {"value": self._ball.name},
         }
 
 
@@ -188,7 +229,7 @@ world.reset()
 
 params = task.get_params()
 robot_name = params["robot_name"]["value"]
-cube_name = params["cube_name"]["value"]
+ball_name = params["ball_name"]["value"]
 robot = world.scene.get_object(robot_name)
 arm = [robot.get_dof_index(name) for name in ARM_JOINTS]
 controller = StepController(
@@ -223,8 +264,8 @@ while simulation_app.is_running():
 
         if controller.step != last_step:
             finger = observations[robot_name]["joint_positions"][robot.get_dof_index("finger_joint")]
-            x, y, z = observations[cube_name]["position"]
-            print(f"시각 {world.current_time:5.2f} s | {STEPS[last_step][0]} 끝 | 그리퍼 {finger:.2f} rad | 큐브 x {x:5.2f} y {y:5.2f} z {z:.3f} m")
+            x, y, z = observations[ball_name]["position"]
+            print(f"시각 {world.current_time:5.2f} s | {STEPS[last_step][0]} 끝 | 그리퍼 {finger:.2f} rad | 공 x {x:5.2f} y {y:5.2f} z {z:.3f} m")
             last_step = controller.step
             if controller.is_done():
                 print("모든 단계 완료")
