@@ -8,7 +8,10 @@ parser = argparse.ArgumentParser(description="M0609 L5 메인 루프 연습")
 parser.add_argument("--reproduce-stop-error", action="store_true")
 parser.add_argument(
     "--robot-usd", type=Path,
-    default=Path(__file__).resolve().parent.parent / "robot" / "m0609_rg2_d455.usd",
+    default=(
+        Path(__file__).resolve().parents[4]
+        / "isaacpjt" / "M0609" / "robot" / "m0609_rg2_d455.usd"
+    ),
 )
 args, kit_args = parser.parse_known_args()
 sys.argv[1:] = kit_args

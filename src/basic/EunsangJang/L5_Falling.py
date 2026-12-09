@@ -1,5 +1,14 @@
 """L5 큐브 예제. 실행: isaac_python L5_main_loop.py."""
 
+from pathlib import Path
+
+robot_usd = (
+    Path(__file__).resolve().parents[4]
+    / "isaacpjt" / "M0609" / "robot" / "m0609_rg2_d455.usd"
+)
+if not robot_usd.is_file():
+    raise FileNotFoundError(f"로봇 USD를 찾을 수 없습니다: {robot_usd}")
+
 from isaacsim import SimulationApp
 
 simulation_app = SimulationApp({"headless": False})
@@ -9,6 +18,8 @@ try:
     import omni.kit.commands
     from isaacsim.core.api import World
     from isaacsim.core.api.objects import DynamicCuboid
+    from isaacsim.core.prims import SingleArticulation
+    from isaacsim.core.utils.stage import add_reference_to_stage
 
     start_position = np.array([0.0, 0.0, 1.0])
     low_height = 0.15
@@ -16,6 +27,9 @@ try:
     world = World(stage_units_in_meters=1.0)
     world.scene.add_default_ground_plane()
     omni.kit.commands.execute("SetLightingMenuModeCommand", lighting_mode="Default")
+    prim_path = "/World/m0609_rg2_d455"
+    add_reference_to_stage(usd_path=str(robot_usd), prim_path=prim_path)
+    world.scene.add(SingleArticulation(prim_path=prim_path, name="m0609"))
     cube = world.scene.add(
         DynamicCuboid(
             prim_path="/World/Cube", name="cube",

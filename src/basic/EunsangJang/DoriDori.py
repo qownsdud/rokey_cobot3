@@ -24,6 +24,8 @@ from isaacsim.core.utils.types import ArticulationAction
 
 script_dir = Path(__file__).resolve().parent
 ROBOT_USD_CANDIDATES = (
+    Path(__file__).resolve().parents[4]
+    / "isaacpjt" / "M0609" / "robot" / "m0609_rg2_d455.usd",
     script_dir / "robot" / "m0609_rg2_d455.usd",
     script_dir.parent / "robot" / "m0609_rg2_d455.usd",
     script_dir.parents[2] / "robot" / "m0609_rg2_d455.usd",
