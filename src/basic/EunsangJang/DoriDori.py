@@ -68,13 +68,16 @@ print(f"순간이동 후 | joint_1 {np.degrees(q[arm[0]]):6.1f} deg | 그리퍼 
 # ============================================================
 # 3. 메인 루프 (창이 열려 있는 동안 한 프레임씩 진행)
 # ============================================================
-MOVE_FRAME = 100  # 이 프레임에 모터 목표를 보낸다 (그 전까지는 순간이동한 자세 그대로)
-END_FRAME = 150  # 이 프레임까지 출력한다 (joint_1 이 -45 deg 에 도착하는 데 약 37 프레임 걸림)
+MOVE_FRAME = 100  # 이 프레임부터 움직인다 (그 전까지는 순간이동한 자세 그대로)
+MOVE_DURATION_FRAMES = 120  # 목표 자세까지 걸리는 최소 프레임 수 (60 FPS 기준 약 2초)
 
 frame = 0
 waiting_for_arrival = False
 arrival_tolerance_deg = 2.0
 current_target_deg = -45.0
+motion_start = None
+motion_target = None
+motion_start_frame = None
 
 while simulation_app.is_running():
     world.step(render=True)
@@ -85,25 +88,35 @@ while simulation_app.is_running():
         target[arm] = np.radians([-45, 0, 90, 0, 90, 0])  # 팔
         target[finger] = 0.9                              # 그리퍼 닫기 (0.9 rad)
         print("모터 목표 명령 target (관절 12개, rad):", np.round(target, 3).tolist())
-        robot.apply_action(ArticulationAction(joint_positions=target))
+        motion_start = robot.get_joint_positions().copy()
+        motion_target = target
+        motion_start_frame = frame
         waiting_for_arrival = True
 
-    if MOVE_FRAME <= frame:  # 목표를 보낸 뒤 매 프레임 출력
+    if MOVE_FRAME <= frame:
+        if waiting_for_arrival:
+            progress = min((frame - motion_start_frame + 1) / MOVE_DURATION_FRAMES, 1.0)
+            commanded_positions = motion_start + (motion_target - motion_start) * progress
+            robot.apply_action(ArticulationAction(joint_positions=commanded_positions))
+
         q = robot.get_joint_positions()
         joint_1_deg = np.degrees(q[arm[0]])
-        print(f"{frame} 프레임 | joint_1 {joint_1_deg:6.1f} deg | 그리퍼 {abs(q[finger]):.2f} rad")
 
-        if waiting_for_arrival and abs(joint_1_deg - current_target_deg) <= arrival_tolerance_deg:
+        if (
+            waiting_for_arrival
+            and progress >= 1.0
+            and abs(joint_1_deg - current_target_deg) <= arrival_tolerance_deg
+        ):
             print(f"{frame} 프레임 | joint_1 {joint_1_deg:6.1f} deg, {int(current_target_deg)} deg 도착")
-            waiting_for_arrival = False
 
             # 한쪽에 도착한 뒤에만 반대쪽 모터 목표를 보낸다.
             current_target_deg = 45.0 if current_target_deg == -45.0 else -45.0
             target = start.copy()
             target[arm] = np.radians([current_target_deg, 0, 90, 0, 90, 0])
             target[finger] = 0.0 if current_target_deg == 45.0 else 0.9
-            robot.apply_action(ArticulationAction(joint_positions=target))
-            waiting_for_arrival = True
+            motion_start = q.copy()
+            motion_target = target
+            motion_start_frame = frame
 
 # ============================================================
 # 4. 종료
