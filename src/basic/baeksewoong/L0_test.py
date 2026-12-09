@@ -71,15 +71,11 @@ else:
     exit_code = 1
 print("=" * 50)
 
-<<<<<<< HEAD
 # ---------------- 판정 후에도 창 유지 ----------------
 # 창 모드에서는 사용자가 창을 닫을 때까지 시뮬레이션을 계속 진행
 # (headless 모드는 닫을 창이 없으므로 바로 종료)
 if not HEADLESS:
     print("[TEST] 창을 닫으면 종료됩니다.")
-=======
-if not HEADLESS:
->>>>>>> bfa9d8c (자동종료 취소설정)
     while simulation_app.is_running():
         world.step(render=True)
 
