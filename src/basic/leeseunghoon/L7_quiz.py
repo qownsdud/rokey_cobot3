@@ -1,4 +1,4 @@
-"""[L7 예제] 그리퍼와 pick and place: 큐브 집어서 옆(-45 deg)에 내려놓기
+"""[L7 예제] 그리퍼와 pick and place (Isaac Sim 5.x): 큐브 집어서 옆(-45 deg)에 내려놓기
 
 실행: isaac_python L7_pick_and_place_steps.py
 """
@@ -29,10 +29,10 @@ from isaacsim.robot.manipulators.manipulators import SingleManipulator
 ROBOT_USD = Path(__file__).resolve().parents[1] / "robot" / "m0609_rg2_d455.usd"
 ARM_JOINTS = ["joint_1", "joint_2", "joint_3", "joint_4", "joint_5", "joint_6"]
 HOME_DEG = [0, 0, 90, 0, 90, 0]
-ABOVE_DEG = [0, 12, 83, 0, 85, 0]        # 정면 큐브 위 자세 (바닥에서 약 0.2 m)
-PICK_DEG = [0, 18, 101, 0, 61, 0]        # 정면 큐브 집는 자세 (그리퍼 끝이 큐브 높이)
-SIDE_ABOVE_DEG = [-45, 12, 83, 0, 85, 0] # -45 deg 방향 위 자세 (~(0.318, -0.318))
-SIDE_PICK_DEG = [-45, 18, 101, 0, 61, 0] # -45 deg 방향 내려놓는 자세
+ABOVE_DEG = [0, 12, 83, 0, 85, 0]         # 정면 큐브 위 자세 (바닥에서 약 0.2 m)
+PICK_DEG = [0, 18, 101, 0, 61, 0]         # 정면 큐브 집는 자세 (그리퍼 끝이 큐브 높이)
+SIDE_ABOVE_DEG = [-45, 12, 83, 0, 85, 0]  # -45 deg 방향 위 자세 (~(0.318, -0.318))
+SIDE_PICK_DEG = [-45, 18, 101, 0, 61, 0]  # -45 deg 방향 내려놓는 자세
 
 CUBE_POSITION = np.array([0.45, 0.0, 0.02575])  # 로봇 정면 (m)
 CUBE_SIZE = 0.0515                               # 큐브 한 변 (m)
